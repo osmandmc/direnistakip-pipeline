@@ -40,8 +40,7 @@ public sealed class ArticleDrafting(ILedgerStore ledger, ILanguageModel model, I
             var page = await ledger.QueryAsync(query, PageSize, next, ct);
             foreach (var record in page.Items.Where(r => again ? ExtractionPrompt.IsOlder(r, current) : !DraftExtraction.IsDone(r)))
             {
-                if (!record.Stages.TryGetValue(Stage.Relevance, out var relevance)
-                    || !Enum.TryParse<RelevanceVerdict>(relevance.Answer, out var verdict) || verdict == RelevanceVerdict.NotRelevant)
+                if (Verdict(record) is not var (verdict, at))
                 {
                     continue; // not assessed yet: the Relevance stage sends it on when it is
                 }
@@ -50,7 +49,7 @@ public sealed class ArticleDrafting(ILedgerStore ledger, ILanguageModel model, I
                     more = true;
                     break;
                 }
-                await queue.SendLaterAsync(QueueNames.ArticleRelevant, new ArticleRelevant(record.Id, record.SourceId, verdict, relevance.At, Redraft: again), Spacing * queued, ct);
+                await queue.SendLaterAsync(QueueNames.ArticleRelevant, new ArticleRelevant(record.Id, record.SourceId, verdict, at, Redraft: again), Spacing * queued, ct);
                 queued++;
             }
             next = page.Next;
@@ -58,5 +57,26 @@ public sealed class ArticleDrafting(ILedgerStore ledger, ILanguageModel model, I
         while (next is not null && !more);
 
         return new DraftQueueResponse(queued, (int)Spacing.TotalSeconds, more, true);
+    }
+
+    /// <summary>
+    /// Why the article should be drafted: a link a researcher pasted is relevant by their choice (the Relevance stage
+    /// skips it, and links pasted before that stage existed have no relevance result at all); any other article needs
+    /// the Relevance stage's "relevant" or "uncertain". Null: not to be drafted (yet).
+    /// </summary>
+    private static (RelevanceVerdict Verdict, DateTimeOffset At)? Verdict(LedgerRecord record)
+    {
+        var assessed = record.Stages.TryGetValue(Stage.Relevance, out var relevance);
+        if (record.Origin == ArticleOrigin.Manual)
+        {
+            var at = assessed ? relevance!.At
+                : record.Stages.TryGetValue(Stage.Parsed, out var parsed) ? parsed.At : DateTimeOffset.UtcNow;
+            return (RelevanceVerdict.Relevant, at);
+        }
+        if (!assessed || !Enum.TryParse<RelevanceVerdict>(relevance!.Answer, out var verdict) || verdict == RelevanceVerdict.NotRelevant)
+        {
+            return null;
+        }
+        return (verdict, relevance.At);
     }
 }

@@ -169,7 +169,7 @@ public class RelevanceAssessmentTests
     }
 
     [Fact]
-    public async Task APastedLinkIsSkippedWithoutAskingTheModel()
+    public async Task APastedLinkIsSkippedWithoutAskingTheModelAndSentOnForADraft()
     {
         var message = Add("a", ArticleOrigin.Manual);
         var model = Answers("{}");
@@ -178,6 +178,9 @@ public class RelevanceAssessmentTests
 
         Assert.Empty(model.Prompts);
         Assert.Equal(StageStatus.Skipped, _ledger.Records["a"].Stages[Stage.Relevance].Status);
+        var sent = Assert.Single(_queue.Sent);
+        Assert.Equal(QueueNames.ArticleRelevant, sent.Queue);
+        Assert.Equal(("a", RelevanceVerdict.Relevant), (((ArticleRelevant)sent.Message!).ArticleId, ((ArticleRelevant)sent.Message!).Verdict));
     }
 
     [Fact]

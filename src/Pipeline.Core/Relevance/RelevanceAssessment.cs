@@ -72,7 +72,10 @@ public sealed class RelevanceAssessment(
     {
         if (record.Origin == ArticleOrigin.Manual)
         {
-            await ledger.RecordStageAsync(record.Id, Stage.Relevance, new StageResult(StageStatus.Skipped, clock.GetUtcNow(), Reason: ManualReason), ct);
+            // The researcher chose it, so it is relevant without asking the model; it still gets a draft.
+            var skippedAt = clock.GetUtcNow();
+            await ledger.RecordStageAsync(record.Id, Stage.Relevance, new StageResult(StageStatus.Skipped, skippedAt, Reason: ManualReason), ct);
+            await queue.SendAsync(QueueNames.ArticleRelevant, new ArticleRelevant(record.Id, record.SourceId, RelevanceVerdict.Relevant, skippedAt), ct);
             return (AssessOutcome.Skipped, default);
         }
         if (!model.IsConfigured || await parsed.GetLatestAsync(record.Id, ct) is not { } article)
