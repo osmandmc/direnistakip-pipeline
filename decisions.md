@@ -93,6 +93,7 @@ Diagrams, roadmap and cost options: [architecture.md](architecture.md).
 **Decision.** Relevance (relevant / not relevant / uncertain + reason) sits between parsing and extraction, stored separately. Extraction may return zero events. Until the collector exists, relevance can stay a human step.
 **Consequences.** Measured and tuned independently; favour recall.
 **Update (B9, 2026-10-24).** Built ahead of phase 4 because the feeds bring many unrelated articles. Three verdicts with a reason; "uncertain" is shown with the relevant ones. Only the start of the text is sent (cheap: about 1,000 tokens per article). Not applied to links researchers pasted. Nothing is hidden: the app orders the inbox by the verdict (app R21).
+**Update (2026-12-04).** Links researchers pasted still skip the relevance check, but now count as relevant and get an AI draft like any relevant article. Before this, the skip also stopped the draft (B12 starts from a verdict), which nobody had decided. The draft backfill picks up pasted links that have no draft yet.
 
 ## D-008 — Validation: deterministic checks first, no raw confidence numbers
 **Decision.** (1) Deterministic checks (schema, enums, quote found, date plausibility, canonical lists); (2) optional LLM judge that only raises flags; (3) numeric confidence only once calibrated. Show reasons, not percentages.

@@ -79,7 +79,8 @@ public class DraftExtractionTests
     private static ScriptedModel Answers(string json) => new(_ => new ModelAnswer(json, "gemini-3-flash"));
 
     private ArticleRelevant Add(string id, string? relevance = "Relevant", ArticleOutcome? outcome = null, bool drafted = false,
-        string draftVersion = "prompt-v2 · lists 2026-10-21 · gemini", string draftAnswer = ExtractionAnswers.Draft)
+        string draftVersion = "prompt-v2 · lists 2026-10-21 · gemini", string draftAnswer = ExtractionAnswers.Draft,
+        ArticleOrigin origin = ArticleOrigin.Collector)
     {
         var stages = new Dictionary<Stage, StageResult> { [Stage.Parsed] = new(StageStatus.Succeeded, At, "evrensel-2") };
         if (relevance is not null)
@@ -90,7 +91,7 @@ public class DraftExtractionTests
         {
             stages[Stage.Extracted] = new(StageStatus.Succeeded, At, draftVersion, "…", draftAnswer);
         }
-        _ledger.Records[id] = new LedgerRecord(id, "evrensel", ArticleOrigin.Collector, $"https://www.evrensel.net/haber/{id}", stages, outcome, "Başlık", At, TurkeyTime.Normalize(At));
+        _ledger.Records[id] = new LedgerRecord(id, "evrensel", origin, $"https://www.evrensel.net/haber/{id}", stages, outcome, "Başlık", At, TurkeyTime.Normalize(At));
         _parsed.Saved.Add(new ParsedArticle("p-" + id, id, "evrensel", "evrensel-2", At, null, "Başlık", At, "Metin."));
         return new ArticleRelevant(id, "evrensel", RelevanceVerdict.Relevant, At);
     }
@@ -166,11 +167,23 @@ public class DraftExtractionTests
         Add("rejected", "NotRelevant");
         Add("unassessed", relevance: null);
         Add("drafted", drafted: true);
+        Add("pasted", relevance: null, origin: ArticleOrigin.Manual); // pasted before the Relevance stage existed
+        _ledger.Records["pasted-skipped"] = _ledger.Records["pasted"] with
+        {
+            Id = "pasted-skipped",
+            Stages = new Dictionary<Stage, StageResult>(_ledger.Records["pasted"].Stages)
+            {
+                [Stage.Relevance] = new(StageStatus.Skipped, At, Reason: RelevanceAssessment.ManualReason),
+            },
+        };
+        Add("pasted-drafted", relevance: null, drafted: true, origin: ArticleOrigin.Manual);
 
         var result = await new ArticleDrafting(_ledger, Answers("{}"), _queue).RunAsync("evrensel");
 
-        Assert.Equal(new DraftQueueResponse(2, 10, false, true), result);
-        Assert.Equal(["relevant", "uncertain"], _queue.SentLater.Select(s => ((ArticleRelevant)s.Message!).ArticleId).Order());
+        Assert.Equal(new DraftQueueResponse(4, 10, false, true), result);
+        var sent = _queue.SentLater.Select(s => (ArticleRelevant)s.Message!).ToList();
+        Assert.Equal(["pasted", "pasted-skipped", "relevant", "uncertain"], sent.Select(m => m.ArticleId).Order());
+        Assert.All(sent.Where(m => m.ArticleId.StartsWith("pasted")), m => Assert.Equal(RelevanceVerdict.Relevant, m.Verdict));
     }
 
     [Fact]
